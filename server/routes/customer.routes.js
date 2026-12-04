@@ -13,7 +13,7 @@ const router = express.Router();
 
 router.post("/", createCustomer);
 // add authenticate
-router.get("/", getCustomers);
+router.get("/", authenticate, getCustomers);
 
 router.get("/:id", authenticate, getCustomerById);
 
