@@ -1,24 +1,90 @@
-import { Routes, Route } from "react-router-dom";
+import { Routes, Route, Navigate } from "react-router-dom";
 
 import MainLayout from "../layouts/MainLayout";
+
 import DashboardPage from "../pages/DashboardPage";
 import ProductsPage from "../pages/ProductsPage";
 import CustomersPage from "../pages/CustomersPage";
 import POSPage from "../pages/POSPage";
 import OrdersPage from "../pages/OrdersPage";
+import EmployeesPage from "../pages/EmployeesPage";
+import LoginPage from "../pages/LoginPage";
+
+import ProtectedRoute from "./ProtectedRoute";
 
 const AppRoutes = () => {
   return (
-    <MainLayout>
-      <Routes>
-        <Route path="/dashboard" element={<DashboardPage />} />
+    <Routes>
+      {/* Login Pages */}
+      <Route path="/admin/login" element={<LoginPage role="admin" />} />
+      <Route path="/employee/login" element={<LoginPage role="cashier" />} />
 
-        <Route path="/products" element={<ProductsPage />} />
-        <Route path="/customers" element={<CustomersPage />} />
-        <Route path="/" element={<POSPage />} />
-        <Route path="/orders" element={<OrdersPage />} />
-      </Routes>
-    </MainLayout>
+      {/* Admin Protected Routes */}
+      <Route element={<ProtectedRoute allowedRoles={["admin"]} />}>
+        <Route
+          path="/admin/dashboard"
+          element={
+            <MainLayout>
+              <DashboardPage />
+            </MainLayout>
+          }
+        />
+
+        <Route
+          path="/admin/products"
+          element={
+            <MainLayout>
+              <ProductsPage />
+            </MainLayout>
+          }
+        />
+
+        <Route
+          path="/admin/customers"
+          element={
+            <MainLayout>
+              <CustomersPage />
+            </MainLayout>
+          }
+        />
+
+        <Route
+          path="/admin/orders"
+          element={
+            <MainLayout>
+              <OrdersPage />
+            </MainLayout>
+          }
+        />
+
+        <Route
+          path="/admin/pos"
+          element={
+            <MainLayout>
+              <POSPage />
+            </MainLayout>
+          }
+        />
+
+        <Route
+          path="/admin/employees"
+          element={
+            <MainLayout>
+              <EmployeesPage />
+            </MainLayout>
+          }
+        />
+      </Route>
+
+      {/* Employee Protected Routes */}
+      <Route element={<ProtectedRoute allowedRoles={["cashier"]} />}>
+        <Route path="/employee/pos" element={<POSPage />} />
+      </Route>
+
+      {/* Default Route */}
+      <Route path="/" element={<Navigate to="/admin/login" replace />} />
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
   );
 };
 

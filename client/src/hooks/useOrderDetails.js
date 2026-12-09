@@ -11,9 +11,11 @@ const useOrderDetails = () => {
 
       const response = await api.get(`/orders/${id}`);
 
+      console.log("SINGLE ORDER RESPONSE:", response.data);
+
       setOrder(response.data);
     } catch (error) {
-      console.error(error);
+      console.error("Failed to fetch order:", error);
     } finally {
       setLoading(false);
     }

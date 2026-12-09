@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./style/receipt.css";
 
 .input {
   @apply w-full

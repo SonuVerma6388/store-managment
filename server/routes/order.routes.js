@@ -13,16 +13,22 @@ import { authenticate } from "../middleware/auth.js";
 
 const router = express.Router();
 
-router.post("/", createOrder);
+// Create order
+router.post("/", authenticate, createOrder);
 
-router.get("/", getOrders);
+// Get all orders
+router.get("/", authenticate, getOrders);
 
-router.get("/recent", getRecentOrdersController);
+// Recent orders
+router.get("/recent", authenticate, getRecentOrdersController);
 
-router.get("/:id", getOrderById);
+// Get single order
+router.get("/:id", authenticate, getOrderById);
 
+// Update order status
 router.patch("/:id/status", authenticate, updateOrderStatusController);
 
+// Delete order
 router.delete("/:id", authenticate, deleteOrderController);
 
 export default router;

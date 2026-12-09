@@ -6,7 +6,7 @@ import OrderDetailsModal from "../components/orders/OrderDetailsModal";
 const OrdersPage = () => {
   const {
     order,
-    loading: orderLoading,
+
     fetchOrder,
     clearOrder,
   } = useOrderDetails();
@@ -31,7 +31,7 @@ const OrdersPage = () => {
   } = useOrders();
 
   if (loading) {
-    return <div className="text-white text-xl">{orderLoading}</div>;
+    return <div className="text-white text-xl">Loading orders...</div>;
   }
 
   return (
