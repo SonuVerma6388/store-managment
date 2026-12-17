@@ -8,14 +8,27 @@ import {
   resetEmployeePassword,
 } from "../services/authService.js";
 
+// Reusable validation helpers
+const isValidEmail = (email) => {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+};
+
+const isValidIndianPhone = (phone) => {
+  return /^[6-9]\d{9}$/.test(phone);
+};
+
 // Admin signup
 export const registerAdmin = async (req, res) => {
   try {
-    // Allow initial admin setup only when no admin exists.
     const { first_name, last_name, email, password } = req.body;
 
     const result = await registerUser(
-      { first_name, last_name, email, password },
+      {
+        first_name: first_name?.trim(),
+        last_name: last_name?.trim() || "",
+        email: email?.trim().toLowerCase(),
+        password,
+      },
       "admin",
     );
 
@@ -56,8 +69,42 @@ export const createEmployee = async (req, res) => {
   try {
     const { first_name, last_name, email, password } = req.body;
 
+    // Required field validation
+    if (typeof first_name !== "string" || !first_name.trim()) {
+      return res.status(400).json({
+        message: "First name is required",
+      });
+    }
+
+    if (typeof email !== "string" || !email.trim()) {
+      return res.status(400).json({
+        message: "Email is required",
+      });
+    }
+
+    // Email validation
+    const normalizedEmail = email.trim().toLowerCase();
+
+    if (!isValidEmail(normalizedEmail)) {
+      return res.status(400).json({
+        message: "Please enter a valid email address",
+      });
+    }
+
+    // Password validation
+    if (typeof password !== "string" || password.length < 8) {
+      return res.status(400).json({
+        message: "Password must contain at least 8 characters",
+      });
+    }
+
     const result = await registerUser(
-      { first_name, last_name, email, password },
+      {
+        first_name: first_name.trim(),
+        last_name: last_name?.trim() || "",
+        email: normalizedEmail,
+        password,
+      },
       "cashier",
     );
 
@@ -66,7 +113,9 @@ export const createEmployee = async (req, res) => {
       user: result.user,
     });
   } catch (error) {
-    res.status(400).json({ message: error.message });
+    res.status(400).json({
+      message: error.message,
+    });
   }
 };
 
@@ -76,17 +125,22 @@ export const getMe = async (req, res) => {
     const user = await findUserById(req.user.id);
 
     if (!user) {
-      return res.status(404).json({ message: "User not found" });
+      return res.status(404).json({
+        message: "User not found",
+      });
     }
 
     const { password, ...safeUser } = user;
 
     res.json(safeUser);
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    res.status(500).json({
+      message: error.message,
+    });
   }
 };
 
+// Get all employees
 export const listEmployees = async (req, res) => {
   try {
     const employees = await getAllEmployees();
@@ -132,18 +186,43 @@ export const editEmployee = async (req, res) => {
   try {
     const { first_name, last_name, email, phone } = req.body;
 
-    if (!first_name || !email) {
+    // First name validation
+    if (typeof first_name !== "string" || !first_name.trim()) {
       return res.status(400).json({
-        message: "First name and email are required",
+        message: "First name is required",
+      });
+    }
+
+    // Email validation
+    if (typeof email !== "string" || !email.trim()) {
+      return res.status(400).json({
+        message: "Email is required",
+      });
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+
+    if (!isValidEmail(normalizedEmail)) {
+      return res.status(400).json({
+        message: "Please enter a valid email address",
+      });
+    }
+
+    // Optional phone validation
+    const normalizedPhone = phone?.trim() || "";
+
+    if (normalizedPhone && !isValidIndianPhone(normalizedPhone)) {
+      return res.status(400).json({
+        message: "Please enter a valid 10-digit Indian mobile number",
       });
     }
 
     const employee = await editEmployeeDetails({
       id: req.params.id,
-      first_name,
-      last_name,
-      email,
-      phone,
+      first_name: first_name.trim(),
+      last_name: last_name?.trim() || "",
+      email: normalizedEmail,
+      phone: normalizedPhone,
     });
 
     res.status(200).json({
@@ -157,11 +236,12 @@ export const editEmployee = async (req, res) => {
   }
 };
 
+// Reset employee password
 export const resetEmployeePasswordController = async (req, res) => {
   try {
     const { newPassword } = req.body;
 
-    if (!newPassword || newPassword.length < 8) {
+    if (typeof newPassword !== "string" || newPassword.length < 8) {
       return res.status(400).json({
         message: "Password must be at least 8 characters long",
       });

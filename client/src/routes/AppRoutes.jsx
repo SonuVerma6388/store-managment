@@ -9,12 +9,19 @@ import POSPage from "../pages/POSPage";
 import OrdersPage from "../pages/OrdersPage";
 import EmployeesPage from "../pages/EmployeesPage";
 import LoginPage from "../pages/LoginPage";
+import EmployeeSalesPage from "../pages/EmployeeSalesPage";
+import EmployeeLayout from "../components/layout/EmployeeLayout";
+import WelcomePage from "../pages/WelcomePage";
 
 import ProtectedRoute from "./ProtectedRoute";
 
 const AppRoutes = () => {
   return (
     <Routes>
+      {/* Default Route */}
+      <Route path="/" element={<WelcomePage />} />
+      <Route path="*" element={<Navigate to="/" replace />} />
+
       {/* Login Pages */}
       <Route path="/admin/login" element={<LoginPage role="admin" />} />
       <Route path="/employee/login" element={<LoginPage role="cashier" />} />
@@ -78,12 +85,24 @@ const AppRoutes = () => {
 
       {/* Employee Protected Routes */}
       <Route element={<ProtectedRoute allowedRoles={["cashier"]} />}>
-        <Route path="/employee/pos" element={<POSPage />} />
-      </Route>
+        <Route
+          path="/employee/pos"
+          element={
+            <EmployeeLayout>
+              <POSPage />
+            </EmployeeLayout>
+          }
+        />
 
-      {/* Default Route */}
-      <Route path="/" element={<Navigate to="/admin/login" replace />} />
-      <Route path="*" element={<Navigate to="/" replace />} />
+        <Route
+          path="/employee/sales"
+          element={
+            <EmployeeLayout>
+              <EmployeeSalesPage />
+            </EmployeeLayout>
+          }
+        />
+      </Route>
     </Routes>
   );
 };

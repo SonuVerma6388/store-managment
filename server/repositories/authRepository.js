@@ -1,6 +1,6 @@
 import pool from "../config/db.js";
 
-// Find user by email, including role name
+// Find user by email, including password for authentication
 export const findUserByEmail = async (email) => {
   const result = await pool.query(
     `
@@ -9,7 +9,7 @@ export const findUserByEmail = async (email) => {
       roles.name AS role
     FROM users
     LEFT JOIN roles ON users.role_id = roles.id
-    WHERE users.email = $1
+    WHERE LOWER(users.email) = LOWER($1)
     `,
     [email],
   );
@@ -35,7 +35,15 @@ export const createUser = async ({
       password
     )
     VALUES ($1, $2, $3, $4, $5)
-    RETURNING *
+    RETURNING
+      id,
+      role_id,
+      first_name,
+      last_name,
+      email,
+      phone,
+      is_active,
+      created_at
     `,
     [role_id, first_name, last_name, email, password],
   );
@@ -43,12 +51,20 @@ export const createUser = async ({
   return result.rows[0];
 };
 
-// Find user by ID, including role name
+// Find user by ID without exposing password
 export const findUserById = async (id) => {
   const result = await pool.query(
     `
     SELECT
-      users.*,
+      users.id,
+      users.role_id,
+      users.first_name,
+      users.last_name,
+      users.email,
+      users.phone,
+      users.is_active,
+      users.created_at,
+      users.updated_at,
       roles.name AS role
     FROM users
     LEFT JOIN roles ON users.role_id = roles.id
@@ -74,6 +90,7 @@ export const findRoleByName = async (name) => {
   return result.rows[0];
 };
 
+// Get all cashier employees
 export const findAllEmployees = async () => {
   const result = await pool.query(
     `
@@ -85,6 +102,7 @@ export const findAllEmployees = async () => {
       users.phone,
       users.is_active,
       users.created_at,
+      users.updated_at,
       roles.name AS role
     FROM users
     JOIN roles ON users.role_id = roles.id
@@ -96,7 +114,7 @@ export const findAllEmployees = async () => {
   return result.rows;
 };
 
-// Update employee active status
+// Activate or deactivate employee
 export const updateEmployeeStatus = async (id, is_active) => {
   const result = await pool.query(
     `
@@ -113,7 +131,10 @@ export const updateEmployeeStatus = async (id, is_active) => {
       first_name,
       last_name,
       email,
-      is_active
+      phone,
+      is_active,
+      created_at,
+      updated_at
     `,
     [id, is_active],
   );
@@ -149,7 +170,8 @@ export const updateEmployeeDetails = async ({
       email,
       phone,
       is_active,
-      created_at
+      created_at,
+      updated_at
     `,
     [id, first_name, last_name, email, phone || null],
   );
@@ -157,6 +179,7 @@ export const updateEmployeeDetails = async ({
   return result.rows[0];
 };
 
+// Reset employee password
 export const resetEmployeePassword = async (id, hashedPassword) => {
   const result = await pool.query(
     `
@@ -168,7 +191,11 @@ export const resetEmployeePassword = async (id, hashedPassword) => {
       AND role_id = (
         SELECT id FROM roles WHERE name = 'cashier'
       )
-    RETURNING id, first_name, last_name, email
+    RETURNING
+      id,
+      first_name,
+      last_name,
+      email
     `,
     [id, hashedPassword],
   );

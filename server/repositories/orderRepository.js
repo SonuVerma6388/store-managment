@@ -254,29 +254,33 @@ export const getOrders = async (
 };
 
 // Get Single Order
-export const getOrderById = async (orderId) => {
+
+export const getOrderById = async (orderId, userId = null) => {
+  const values = [orderId];
+
+  let ownershipCondition = "";
+
+  if (userId) {
+    values.push(userId);
+    ownershipCondition = "AND o.created_by = $2";
+  }
+
   const orderResult = await pool.query(
     `
     SELECT
       o.*,
-
-      CONCAT(c.first_name,' ',c.last_name)
-        AS customer_name,
-
-      CONCAT(u.first_name,' ',u.last_name)
-        AS cashier_name
+      CONCAT(c.first_name,' ',c.last_name) AS customer_name,
+      CONCAT(u.first_name,' ',u.last_name) AS cashier_name
 
     FROM orders o
 
-    LEFT JOIN customers c
-      ON o.customer_id = c.id
-
-    LEFT JOIN users u
-      ON o.created_by = u.id
+    LEFT JOIN customers c ON o.customer_id = c.id
+    LEFT JOIN users u ON o.created_by = u.id
 
     WHERE o.id = $1
+    ${ownershipCondition}
     `,
-    [orderId],
+    values,
   );
 
   if (orderResult.rows.length === 0) {
@@ -296,12 +300,9 @@ export const getOrderById = async (orderId) => {
       oi.subtotal
 
     FROM order_items oi
-
-    INNER JOIN products p
-      ON oi.product_id = p.id
+    INNER JOIN products p ON oi.product_id = p.id
 
     WHERE oi.order_id = $1
-
     ORDER BY p.name
     `,
     [orderId],
@@ -368,4 +369,192 @@ export const getRecentOrders = async () => {
   `);
 
   return result.rows;
+};
+
+// Get Employee Sales History
+export const getEmployeeOrders = async (userId, page = 1, limit = 10) => {
+  const offset = (page - 1) * limit;
+
+  const result = await pool.query(
+    `
+    SELECT
+      o.id,
+      o.order_number,
+      o.total_amount,
+      o.payment_method,
+      o.payment_status,
+      o.order_status,
+      o.created_at,
+      CONCAT(c.first_name, ' ', c.last_name) AS customer_name
+
+    FROM orders o
+
+    LEFT JOIN customers c ON o.customer_id = c.id
+
+    WHERE o.created_by = $1
+
+    ORDER BY o.created_at DESC
+
+    LIMIT $2 OFFSET $3
+    `,
+    [userId, limit, offset],
+  );
+
+  const countResult = await pool.query(
+    `
+    SELECT COUNT(*)::int AS total
+    FROM orders
+    WHERE created_by = $1
+    `,
+    [userId],
+  );
+
+  const total = countResult.rows[0].total;
+
+  return {
+    orders: result.rows.map((order) => ({
+      ...order,
+      total_amount: Number(order.total_amount),
+    })),
+    total,
+    page,
+    limit,
+    totalPages: Math.ceil(total / limit),
+  };
+};
+
+// Create Payment
+export const createPayment = async (
+  client,
+  { orderId, paymentMethod, amount, paymentReference, receivedBy, notes },
+) => {
+  const result = await client.query(
+    `
+    INSERT INTO payments (
+      order_id,
+      payment_method,
+      amount,
+      payment_reference,
+      received_by,
+      notes
+    )
+    VALUES ($1, $2, $3, $4, $5, $6)
+    RETURNING *
+    `,
+    [
+      orderId,
+      paymentMethod,
+      amount,
+      paymentReference || null,
+      receivedBy,
+      notes || null,
+    ],
+  );
+
+  return result.rows[0];
+};
+
+// Get Payments for an Order
+export const getPaymentsByOrderId = async (orderId) => {
+  const result = await pool.query(
+    `
+    SELECT
+      p.*,
+      CONCAT(u.first_name, ' ', u.last_name) AS received_by_name
+    FROM payments p
+    LEFT JOIN users u ON p.received_by = u.id
+    WHERE p.order_id = $1
+    ORDER BY p.created_at ASC
+    `,
+    [orderId],
+  );
+
+  return result.rows.map((payment) => ({
+    ...payment,
+    amount: Number(payment.amount),
+  }));
+};
+
+// Get Order with Row Lock
+export const getOrderForUpdate = async (client, orderId) => {
+  const result = await client.query(
+    `
+    SELECT *
+    FROM orders
+    WHERE id = $1
+    FOR UPDATE
+    `,
+    [orderId],
+  );
+
+  return result.rows[0];
+};
+
+// Calculate Total Payments
+export const getTotalPayments = async (client, orderId) => {
+  const result = await client.query(
+    `
+    SELECT COALESCE(SUM(amount), 0) AS total_paid
+    FROM payments
+    WHERE order_id = $1
+      AND payment_status = 'completed'
+    `,
+    [orderId],
+  );
+
+  return Number(result.rows[0].total_paid);
+};
+
+// Update Order Payment Status
+// Update Order Payment Status and Method
+export const updateOrderPaymentStatus = async (
+  client,
+  orderId,
+  paymentStatus,
+  paymentMethod = null,
+) => {
+  const result = await client.query(
+    `
+    UPDATE orders
+    SET payment_status = $1,
+        payment_method = COALESCE($2, payment_method),
+        updated_at = NOW()
+    WHERE id = $3
+    RETURNING *
+    `,
+    [paymentStatus, paymentMethod, orderId],
+  );
+
+  return result.rows[0];
+};
+
+// Get Order Items for Sale Confirmation
+export const getOrderItemsForConfirmation = async (client, orderId) => {
+  const result = await client.query(
+    `SELECT
+       oi.product_id,
+       oi.quantity,
+       p.name AS product_name
+     FROM order_items oi
+     JOIN products p ON p.id = oi.product_id
+     WHERE oi.order_id = $1`,
+    [orderId],
+  );
+
+  return result.rows;
+};
+
+// Confirm Order Status
+export const confirmOrderStatus = async (client, orderId) => {
+  const result = await client.query(
+    `UPDATE orders
+     SET order_status = 'completed',
+         updated_at = NOW()
+     WHERE id = $1
+       AND order_status = 'pending'
+     RETURNING *`,
+    [orderId],
+  );
+
+  return result.rows[0];
 };

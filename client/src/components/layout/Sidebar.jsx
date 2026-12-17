@@ -11,7 +11,7 @@ import {
 
 import { NavLink, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
-import { useAuth } from "../../context/AuthContext";
+import { useAuth } from "../../context/useAuth";
 
 const menuItems = [
   { name: "POS", icon: FiMonitor, path: "/admin/pos" },

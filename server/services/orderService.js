@@ -12,8 +12,15 @@ import {
   getOrders,
   getOrderById,
   getRecentOrders,
+  getEmployeeOrders,
   updateOrderStatus,
   deleteOrder,
+  createPayment,
+  getOrderForUpdate,
+  getTotalPayments,
+  updateOrderPaymentStatus,
+  getOrderItemsForConfirmation,
+  confirmOrderStatus,
 } from "../repositories/orderRepository.js";
 
 // Generate Order Number
@@ -21,11 +28,77 @@ const generateOrderNumber = () => {
   return "ORD-" + Date.now() + "-" + crypto.randomBytes(3).toString("hex");
 };
 
-// Create Order
+// Process Payment for an Order
+export const processOrderPayment = async (orderId, data, userId) => {
+  return await withTransaction(async (client) => {
+    const amount = Number(data.amount);
+
+    if (!Number.isFinite(amount) || amount <= 0) {
+      throw new Error("Payment amount must be greater than zero");
+    }
+
+    const order = await getOrderForUpdate(client, orderId);
+
+    if (!order) {
+      throw new Error("Order not found");
+    }
+
+    if (order.order_status === "cancelled") {
+      throw new Error("Cannot process payment for a cancelled order");
+    }
+
+    const totalAmount = Number(order.total_amount);
+    const alreadyPaid = await getTotalPayments(client, orderId);
+    const remaining = Math.max(0, totalAmount - alreadyPaid);
+
+    if (amount > remaining + 0.01) {
+      throw new Error("Payment amount exceeds the remaining balance");
+    }
+
+    const payment = await createPayment(client, {
+      orderId,
+      paymentMethod: data.payment_method,
+      amount,
+      paymentReference: data.payment_reference,
+      receivedBy: userId,
+      notes: data.notes,
+    });
+
+    const newPaidAmount = alreadyPaid + amount;
+
+    let paymentStatus = "partial";
+
+    if (newPaidAmount >= totalAmount - 0.01) {
+      paymentStatus = "paid";
+    }
+
+    const orderPaymentMethod =
+      alreadyPaid > 0 && order.payment_method !== data.payment_method
+        ? "mixed"
+        : data.payment_method;
+
+    await updateOrderPaymentStatus(
+      client,
+      orderId,
+      paymentStatus,
+      orderPaymentMethod,
+    );
+
+    return {
+      payment,
+      total_amount: totalAmount,
+      paid_amount: newPaidAmount,
+      remaining_amount: Math.max(0, totalAmount - newPaidAmount),
+      payment_status: paymentStatus,
+    };
+  });
+};
+
+//Create New Order
 export const createNewOrder = async (data, userId) => {
   return await withTransaction(async (client) => {
     // Validate items
-    if (!data.items || data.items.length === 0) {
+    if (!Array.isArray(data.items) || data.items.length === 0) {
       throw new Error("Order must contain at least one item");
     }
 
@@ -33,14 +106,20 @@ export const createNewOrder = async (data, userId) => {
     let taxAmount = 0;
 
     const discountAmount = Number(data.discount_amount || 0);
-    const paymentStatus = data.payment_method === "credit" ? "pending" : "paid";
 
+    if (!Number.isFinite(discountAmount) || discountAmount < 0) {
+      throw new Error("Invalid discount amount");
+    }
+
+    const paymentStatus = "pending";
     const orderItems = [];
 
     // Validate products and calculate totals
     for (const item of data.items) {
-      if (!item.quantity || item.quantity <= 0) {
-        throw new Error("Quantity must be greater than zero");
+      const quantity = Number(item.quantity);
+
+      if (!Number.isInteger(quantity) || quantity <= 0) {
+        throw new Error("Quantity must be a positive whole number");
       }
 
       const product = await getProductById(client, item.product_id);
@@ -55,11 +134,11 @@ export const createNewOrder = async (data, userId) => {
         throw new Error(`Inventory not found for ${product.name}`);
       }
 
-      if (inventory.quantity < item.quantity) {
+      if (Number(inventory.quantity) < quantity) {
         throw new Error(`Insufficient stock for ${product.name}`);
       }
 
-      const itemSubtotal = Number(product.selling_price) * item.quantity;
+      const itemSubtotal = Number(product.selling_price) * quantity;
 
       const itemTax = (itemSubtotal * Number(product.tax_percent || 0)) / 100;
 
@@ -69,13 +148,17 @@ export const createNewOrder = async (data, userId) => {
       orderItems.push({
         product,
         inventory,
-        quantity: item.quantity,
+        quantity,
         subtotal: itemSubtotal,
         tax: itemTax,
       });
     }
 
     const totalAmount = subtotal + taxAmount - discountAmount;
+
+    if (totalAmount < 0) {
+      throw new Error("Discount cannot exceed the order amount");
+    }
 
     // Create Order
     const order = await createOrder(client, {
@@ -90,7 +173,7 @@ export const createNewOrder = async (data, userId) => {
       paymentStatus,
     });
 
-    // Process Order Items
+    // Save Order Items
     for (const item of orderItems) {
       await createOrderItem(client, {
         orderId: order.id,
@@ -100,22 +183,10 @@ export const createNewOrder = async (data, userId) => {
         taxPercent: item.product.tax_percent,
         subtotal: item.subtotal,
       });
-
-      const previousStock = item.inventory.quantity;
-
-      const newStock = previousStock - item.quantity;
-
-      await updateInventory(client, item.product.id, newStock);
-
-      await createStockMovement(client, {
-        productId: item.product.id,
-        quantity: item.quantity,
-        previousStock,
-        newStock,
-        userId,
-        orderId: order.id,
-      });
     }
+
+    // No inventory deduction here.
+    // Inventory will be deducted during sale confirmation.
 
     return {
       order: {
@@ -155,8 +226,9 @@ export const getAllOrders = async (page, limit, search, payment, status) => {
 };
 
 // Get Single Order
-export const getSingleOrder = async (id) => {
-  const order = await getOrderById(id);
+
+export const getSingleOrder = async (id, userId = null) => {
+  const order = await getOrderById(id, userId);
 
   if (!order) {
     throw new Error("Order not found");
@@ -189,4 +261,99 @@ export const removeOrder = async (id) => {
   }
 
   return order;
+};
+
+// Get Employee Sales History
+export const getEmployeeSalesHistory = async (userId, page = 1, limit = 10) => {
+  return await getEmployeeOrders(userId, page, limit);
+};
+
+// Confirm Sale and Deduct Inventory
+export const confirmSale = async (orderId, userId) => {
+  return await withTransaction(async (client) => {
+    // Lock order to prevent duplicate confirmation
+    const order = await getOrderForUpdate(client, orderId);
+
+    if (!order) {
+      throw new Error("Order not found");
+    }
+
+    if (order.order_status === "completed") {
+      throw new Error("Sale has already been confirmed");
+    }
+
+    if (order.order_status === "cancelled") {
+      throw new Error("Cancelled order cannot be confirmed");
+    }
+
+    // Calculate payment status
+    const totalAmount = Number(order.total_amount);
+    const totalPaid = await getTotalPayments(client, orderId);
+
+    let paymentStatus = "pending";
+
+    if (totalPaid >= totalAmount - 0.01) {
+      paymentStatus = "paid";
+    } else if (totalPaid > 0) {
+      paymentStatus = "partial";
+    }
+
+    // Get order items
+    const items = await getOrderItemsForConfirmation(client, orderId);
+
+    if (!items.length) {
+      throw new Error("Order has no items");
+    }
+
+    // Validate and deduct inventory
+    for (const item of items) {
+      const inventory = await getInventoryForUpdate(client, item.product_id);
+
+      if (!inventory) {
+        throw new Error(`Inventory not found for ${item.product_name}`);
+      }
+
+      const previousStock = Number(inventory.quantity);
+      const quantity = Number(item.quantity);
+
+      if (previousStock < quantity) {
+        throw new Error(`Insufficient stock for ${item.product_name}`);
+      }
+
+      const newStock = previousStock - quantity;
+
+      await updateInventory(client, item.product_id, newStock);
+
+      await createStockMovement(client, {
+        productId: item.product_id,
+        quantity,
+        previousStock,
+        newStock,
+        userId,
+        orderId,
+      });
+    }
+
+    // Update payment status
+    await updateOrderPaymentStatus(client, orderId, paymentStatus);
+
+    // Mark sale completed
+    const confirmedOrder = await confirmOrderStatus(client, orderId);
+
+    if (!confirmedOrder) {
+      throw new Error("Unable to confirm sale");
+    }
+
+    return {
+      message: "Sale confirmed successfully",
+      order: {
+        ...confirmedOrder,
+        payment_status: paymentStatus,
+      },
+      total_amount: totalAmount,
+      paid_amount: totalPaid,
+      remaining_amount: Math.max(0, totalAmount - totalPaid),
+      inventory_deducted: true,
+    };
+  });
 };

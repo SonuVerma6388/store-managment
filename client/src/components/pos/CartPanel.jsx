@@ -1,6 +1,6 @@
+import { useState } from "react";
 import GlassCard from "../ui/GlassCard";
 import CartItem from "./CartItem";
-import { useState } from "react";
 import CustomerSelector from "./CustomerSelector";
 
 const CartPanel = ({
@@ -9,9 +9,10 @@ const CartPanel = ({
   onUpdateQuantity,
   onRemove,
   onCheckout,
+  loading,
 }) => {
-  const [paymentMethod, setPaymentMethod] = useState("cash");
   const [customerId, setCustomerId] = useState("");
+  const [discountAmount, setDiscountAmount] = useState(0);
 
   const taxAmount = cart.reduce(
     (sum, item) =>
@@ -23,21 +24,19 @@ const CartPanel = ({
     0,
   );
 
-  const total = subtotal + taxAmount;
+  const total = subtotal + taxAmount - Number(discountAmount || 0);
+
+  const validDiscount =
+    Number(discountAmount) >= 0 &&
+    Number(discountAmount) <= subtotal + taxAmount;
 
   return (
     <GlassCard className="sticky top-6">
-      <h2
-        className="
-          text-xl
-          font-semibold
-          text-white
-          mb-6
-        ">
-        Cart
-      </h2>
+      <h2 className="text-xl font-semibold text-white mb-6">Cart</h2>
+
       <CustomerSelector customerId={customerId} setCustomerId={setCustomerId} />
-      <div className="space-y-3">
+
+      <div className="space-y-3 mt-5">
         {cart.map((item) => (
           <CartItem
             key={item.id}
@@ -46,80 +45,52 @@ const CartPanel = ({
             onRemove={onRemove}
           />
         ))}
+
+        {cart.length === 0 && (
+          <p className="text-slate-400 text-center py-6">Your cart is empty.</p>
+        )}
       </div>
 
-      <div className="mt-6 pt-4 border-t border-cyan-500/20">
-        <div className="flex justify-between text-white">
-          <span>Subtotal</span>
+      <div className="mt-6 pt-4 border-t border-cyan-500/20 space-y-4">
+        <div>
+          <label className="block text-white mb-2">Discount Amount (₹)</label>
 
-          <span>₹{subtotal.toLocaleString()}</span>
+          <input
+            type="number"
+            min="0"
+            max={subtotal + taxAmount}
+            step="0.01"
+            value={discountAmount}
+            onChange={(e) => setDiscountAmount(e.target.value)}
+            className="w-full bg-slate-900 border border-cyan-500/20 rounded-xl px-4 py-3 text-white"
+          />
         </div>
-      </div>
 
-      <div className="mt-6">
-        <h3 className="text-white mb-3">Payment Method</h3>
-
-        <select
-          value={paymentMethod}
-          onChange={(e) => setPaymentMethod(e.target.value)}
-          className="
-      w-full
-      bg-slate-900
-      border
-      border-cyan-500/20
-      rounded-xl
-      px-4
-      py-3
-      text-white
-    ">
-          <option value="cash">Cash</option>
-
-          <option value="upi">UPI</option>
-
-          <option value="card">Card</option>
-
-          <option value="credit">Credit</option>
-        </select>
-      </div>
-      <div className="mt-6">
         <div className="flex justify-between text-slate-300">
           <span>Subtotal</span>
-          <span>₹{subtotal.toLocaleString()}</span>
+          <span>₹{subtotal.toLocaleString("en-IN")}</span>
         </div>
 
-        <div className="flex justify-between text-slate-300 mt-2">
+        <div className="flex justify-between text-slate-300">
           <span>Tax</span>
-          <span>₹{taxAmount.toLocaleString()}</span>
+          <span>₹{taxAmount.toLocaleString("en-IN")}</span>
         </div>
 
-        <div
-          className="
-          justify-between
-          flex
-          text-xl
-        text-white
-          mt-4
-          font-bold
-          <span>Total</span>
-         ">
-          <span>Total</span>
-          <span>₹{total.toLocaleString()}</span>
+        <div className="flex justify-between text-slate-300">
+          <span>Discount</span>
+          <span>-₹{Number(discountAmount || 0).toLocaleString("en-IN")}</span>
         </div>
+
+        <div className="flex justify-between text-xl font-bold text-cyan-400 pt-3 border-t border-slate-700">
+          <span>Total</span>
+          <span>₹{total.toLocaleString("en-IN")}</span>
+        </div>
+
         <button
-          onClick={() => onCheckout(customerId, paymentMethod)}
-          disabled={cart.length === 0}
-          className="
-            w-full
-            mt-6
-            bg-cyan-500
-            hover:bg-cyan-400
-            text-black
-            font-bold
-            py-3
-            rounded-xl
-            disabled:opacity-50
-            ">
-          Create Order
+          onClick={() => onCheckout(customerId, Number(discountAmount || 0))}
+          disabled={cart.length === 0 || loading || !validDiscount || total < 0}
+          className="w-full bg-cyan-500 hover:bg-cyan-400 text-black font-bold py-3 rounded-xl disabled:opacity-50">
+          {loading ? "Creating Order..." : "Proceed to Payment"}
         </button>
       </div>
     </GlassCard>
