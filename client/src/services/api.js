@@ -1,7 +1,7 @@
 import axios from "axios";
 
 const api = axios.create({
-  baseURL: "http://localhost:5000/api",
+  baseURL: import.meta.env.VITE_API_URL || "http://localhost:5000/api",
 });
 
 // Request Interceptor
@@ -19,8 +19,6 @@ api.interceptors.request.use(
 );
 
 // Response Interceptor
-
-// Response Interceptor
 api.interceptors.response.use(
   (response) => response,
 
@@ -31,7 +29,6 @@ api.interceptors.response.use(
         `Request failed with status ${error.response.status}`;
 
     const status = error.response?.status;
-
     const authMessage = (error.response?.data?.message || "").toLowerCase();
 
     // Handle expired or invalid authentication

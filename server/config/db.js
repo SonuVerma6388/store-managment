@@ -3,13 +3,23 @@ import dotenv from "dotenv";
 
 dotenv.config();
 
-const pool = new pg.Pool({
-  host: process.env.DB_HOST,
-  port: process.env.DB_PORT,
-  database: process.env.DB_NAME,
-  user: process.env.DB_USER,
-  password: process.env.DB_PASSWORD,
-});
+const pool = new pg.Pool(
+  process.env.DATABASE_URL
+    ? {
+        connectionString: process.env.DATABASE_URL,
+        ssl:
+          process.env.NODE_ENV === "production"
+            ? { rejectUnauthorized: false }
+            : undefined,
+      }
+    : {
+        host: process.env.DB_HOST || "localhost",
+        port: process.env.DB_PORT || 5432,
+        database: process.env.DB_NAME || "store_erp",
+        user: process.env.DB_USER,
+        password: process.env.DB_PASSWORD,
+      },
+);
 
 export const withTransaction = async (callback) => {
   const client = await pool.connect();
@@ -24,7 +34,6 @@ export const withTransaction = async (callback) => {
     return result;
   } catch (error) {
     await client.query("ROLLBACK");
-
     throw error;
   } finally {
     client.release();
